@@ -15,6 +15,11 @@ def env_bool(name: str, default: bool) -> bool:
 # Off (default): only fetch the newest few batches, like a few scrolls in the app.
 get_all_images = env_bool('ALL_IMAGES', False)
 
+# How much to fetch per class when ALL_IMAGES is off: RECENT_BATCHES batches of
+# RECENT_BATCH_SIZE posts each (default 3 x 20 = the newest 60 posts).
+recent_batch_size = max(1, int(getenv('RECENT_BATCH_SIZE') or 20))
+recent_batches = max(1, int(getenv('RECENT_BATCHES') or 3))
+
 headless = env_bool('HEADLESS', True)
 
 page_timeout = int(getenv('PAGE_TIMEOUT', 60000))

@@ -30,6 +30,8 @@ Then edit `.env` and set your Seesaw login:
 | `IMAGE_IDLE`   | `200000`                | Timeout for each media download, in milliseconds    |
 | `HEADLESS`     | `true`                  | Set to `false` to show the browser window           |
 | `ALL_IMAGES`   | `0`                     | Set to `1` to download every post, not just the newest |
+| `RECENT_BATCH_SIZE` | `20`               | Posts per batch when `ALL_IMAGES` is off            |
+| `RECENT_BATCHES` | `3`                   | Batches per class when `ALL_IMAGES` is off          |
 
 ## Usage
 
@@ -43,7 +45,7 @@ Runs are incremental: a post whose folder already exists is skipped, so you can 
 
 ### Recent posts vs. everything
 
-By default the script fetches only the newest 60 posts in each class (3 batches of 20, roughly a few scrolls in the app), which is enough to catch up on new posts. Set `ALL_IMAGES=1` to go back through each class's whole history. Do that for your first run.
+By default the script fetches only the newest 60 posts in each class (3 batches of 20, roughly a few scrolls in the app), which is enough to catch up on new posts. Change `RECENT_BATCHES` and `RECENT_BATCH_SIZE` to fetch more or fewer. Set `ALL_IMAGES=1` to go back through each class's whole history. Do that for your first run.
 
 ### How posts are found
 

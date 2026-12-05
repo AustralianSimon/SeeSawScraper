@@ -123,11 +123,9 @@ async def get_child_classes(page: Page, child_id: str) -> list[dict]:
 # Feed pagination
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Batch sizes for class_feed. With ALL_IMAGES off, fetch RECENT_BATCHES batches
-# of RECENT_BATCH_SIZE posts (the newest posts, roughly a few scrolls in the app).
+# Batch size for class_feed when ALL_IMAGES is on. With it off, the batch size
+# and count come from RECENT_BATCH_SIZE and RECENT_BATCHES in .env (see config.py).
 FULL_BATCH_SIZE = 100
-RECENT_BATCH_SIZE = 20
-RECENT_BATCHES = 3
 
 
 async def get_all_feed_items(page: Page, child_id: str, class_id: str) -> list[dict]:
@@ -137,7 +135,7 @@ async def get_all_feed_items(page: Page, child_id: str, class_id: str) -> list[d
     """
     items: list[dict] = []
     start_key: str | None = None
-    batch_size = FULL_BATCH_SIZE if config.get_all_images else RECENT_BATCH_SIZE
+    batch_size = FULL_BATCH_SIZE if config.get_all_images else config.recent_batch_size
     batches = 0
 
     while True:
@@ -156,7 +154,7 @@ async def get_all_feed_items(page: Page, child_id: str, class_id: str) -> list[d
         last_key = batch.get('last_key')
         if not last_key or last_key == start_key:
             break
-        if not config.get_all_images and batches >= RECENT_BATCHES:
+        if not config.get_all_images and batches >= config.recent_batches:
             print('      Stopping after the newest posts (set ALL_IMAGES=1 to fetch everything).')
             break
         start_key = last_key
