@@ -290,6 +290,48 @@ def build_folder_name(item: dict) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Story files
+# ─────────────────────────────────────────────────────────────────────────────
+
+def write_story_files(
+    story_dir: Path,
+    when: datetime.datetime,
+    about: list[str],
+    class_name: str,
+    text: str,
+    pages: list[dict],
+) -> None:
+    """Write story.txt (for reading) and story.json (for tools) for one post.
+
+    Each entry in pages is {'page': n, 'caption': str, 'file': name or None},
+    linking every page's caption to the media file downloaded for it.
+    """
+    lines = [
+        f'Date:   {when.strftime("%d %B %Y %I:%M %p")}',
+        f'About:  {", ".join(about)}',
+        f'Class:  {class_name}',
+    ]
+    if text:
+        lines += ['', text]
+    for pg in pages:
+        # Skip captions that only repeat the post text
+        if pg['caption'] and pg['caption'] != text:
+            label = pg['file'] or f'Page {pg["page"]}'
+            lines += ['', f'{label}: {pg["caption"]}']
+    (story_dir / 'story.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    story = {
+        'date':  when.isoformat(timespec='seconds'),
+        'about': about,
+        'class': class_name,
+        'text':  text,
+        'pages': pages,
+    }
+    (story_dir / 'story.json').write_text(
+        json.dumps(story, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Per-class scraping
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -349,23 +391,6 @@ async def scrape_class(
             encoding='utf-8',
         )
 
-        # story.txt: date, who it's about, class, caption and any page captions
-        summary = item.get('people_tags_summary', {}).get('objects', [])
-        about    = ', '.join(s['name'] for s in summary if s.get('name'))
-        text     = (item.get('text') or '').strip()
-        lines    = [
-            f'Date:   {when.strftime("%d %B %Y %I:%M %p")}',
-            f'About:  {about}',
-            f'Class:  {class_name}',
-        ]
-        if text:
-            lines += ['', text]
-        for j, pg in enumerate(pages, 1):
-            caption = (pg.get('caption') or '').strip()
-            if caption and caption != text:
-                lines += ['', f'Page {j}: {caption}']
-        (story_dir / 'story.txt').write_text('\n'.join(lines), encoding='utf-8')
-
         seen_urls: set[str] = set()
         for key_path, url in find_video_urls({'item': item, 'pages': pages}):
             if url not in seen_urls:
@@ -374,8 +399,10 @@ async def scrape_class(
 
         # Download one media file per page and stamp it with the post date
         all_ok = True
+        page_entries: list[dict] = []
         for j, pg in enumerate(pages, 1):
             img_url = pg.get('composite_image_url', '')
+            out = None
             if img_url:
                 out = await download_media(page, img_url, story_dir / f'media_{j:03d}')
                 if out:
@@ -383,6 +410,21 @@ async def scrape_class(
                     print(f'        [{j}/{len(pages)}] {out.name}')
                 else:
                     all_ok = False
+            page_entries.append({
+                'page':    j,
+                'caption': (pg.get('caption') or '').strip(),
+                'file':    out.name if out else None,
+            })
+
+        summary = item.get('people_tags_summary', {}).get('objects', [])
+        write_story_files(
+            story_dir,
+            when=when,
+            about=[s['name'] for s in summary if s.get('name')],
+            class_name=class_name,
+            text=(item.get('text') or '').strip(),
+            pages=page_entries,
+        )
 
         if all_ok:
             (story_dir / DONE_MARKER).write_text('d', encoding='utf-8')

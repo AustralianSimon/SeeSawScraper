@@ -69,6 +69,7 @@ output/
 └── <Child Name>/
     └── 20260204_140749 <caption or tagged name>/
         ├── story.txt
+        ├── story.json
         ├── post.json
         ├── done.txt
         ├── media_001.jpg
@@ -77,8 +78,22 @@ output/
 ```
 
 - Folder names start with the post date (`yyyyMMdd_HHmmss`, local time), followed by the first 60 characters of the caption.
-- `story.txt` holds the date, who the post is about, the class name, the caption, and any per-page captions.
-- `post.json` holds the raw data Seesaw returned for the post.
+- `story.txt` is the readable version: the date, who the post is about, the class name, the caption, and each page's caption labelled with its file (e.g. `media_002.jpg: We went to the garden`).
+- `story.json` holds the same information in a fixed structure for other tools, with each page's caption linked to its file:
+  ```json
+  {
+    "date": "2026-02-04T14:07:49",
+    "about": ["Everyone"],
+    "class": "Kindy B",
+    "text": "Hello kindy",
+    "pages": [
+      {"page": 1, "caption": "", "file": "media_001.jpg"},
+      {"page": 2, "caption": "We went to the garden", "file": "media_002.jpg"}
+    ]
+  }
+  ```
+  `file` is `null` if that page's media didn't download.
+- `post.json` holds the raw data Seesaw returned for the post. Its fields can change whenever Seesaw changes its API, so tools should read `story.json` instead.
 - Each page of a post is saved as `media_NNN`, with the extension (`.jpg`, `.png`, `.gif`, `.mp4`, `.mov`, `.webm`) taken from the file type.
 - `done.txt` marks a post as fully downloaded.
 
