@@ -29,6 +29,7 @@ Then edit `.env` and set your Seesaw login:
 | `PAGE_TIMEOUT` | `60000`                 | Page and API timeout, in milliseconds               |
 | `IMAGE_IDLE`   | `200000`                | Timeout for each media download, in milliseconds    |
 | `HEADLESS`     | `true`                  | Set to `false` to show the browser window           |
+| `ALL_IMAGES`   | `0`                     | Set to `1` to download every post, not just the newest |
 
 ## Usage
 
@@ -39,6 +40,19 @@ uv run python main.py
 The first run logs in and saves the browser session to `.session.json`. Later runs reuse it and skip the login (and any CAPTCHA). Delete that file to force a fresh login.
 
 Runs are incremental: a post whose folder already exists is skipped, so you can re-run the script to pick up new posts.
+
+### Recent posts vs. everything
+
+By default the script fetches only the newest 60 posts in each class (3 batches of 20, roughly a few scrolls in the app), which is enough to catch up on new posts. Set `ALL_IMAGES=1` to go back through each class's whole history. Do that for your first run.
+
+### How posts are found
+
+The script doesn't scroll the page. It calls the internal API the Seesaw web app uses:
+
+1. `/api/person/parent/info` lists the children on the account.
+2. `/api/person/parent/child_classes` lists each child's classes.
+3. `/api/person/parent/class_feed` returns a class's posts in batches, newest first. Each batch has a `last_key` bookmark that fetches the next batch, which is what scrolling does in the app.
+4. `/api/item_v2` fetches the remaining pages of multi-page posts.
 
 ### CAPTCHA
 

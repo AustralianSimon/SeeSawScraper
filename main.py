@@ -123,13 +123,25 @@ async def get_child_classes(page: Page, child_id: str) -> list[dict]:
 # Feed pagination
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Batch sizes for class_feed. With ALL_IMAGES off, fetch RECENT_BATCHES batches
+# of RECENT_BATCH_SIZE posts (the newest posts, roughly a few scrolls in the app).
+FULL_BATCH_SIZE = 100
+RECENT_BATCH_SIZE = 20
+RECENT_BATCHES = 3
+
+
 async def get_all_feed_items(page: Page, child_id: str, class_id: str) -> list[dict]:
-    """Return every item object from class_feed, following last_key pagination."""
+    """Return item objects from class_feed, following last_key pagination.
+
+    Fetches every post when ALL_IMAGES is on, otherwise only the newest few batches.
+    """
     items: list[dict] = []
     start_key: str | None = None
+    batch_size = FULL_BATCH_SIZE if config.get_all_images else RECENT_BATCH_SIZE
+    batches = 0
 
     while True:
-        params: dict = {'child_id': child_id, 'class_id': class_id, 'limit': '100'}
+        params: dict = {'child_id': child_id, 'class_id': class_id, 'limit': str(batch_size)}
         if start_key:
             params['start_key'] = start_key
 
@@ -139,8 +151,13 @@ async def get_all_feed_items(page: Page, child_id: str, class_id: str) -> list[d
         items.extend(objects)
         print(f'      page: +{len(objects)} items (running total: {len(items)})')
 
+        batches += 1
+
         last_key = batch.get('last_key')
         if not last_key or last_key == start_key:
+            break
+        if not config.get_all_images and batches >= RECENT_BATCHES:
+            print('      Stopping after the newest posts (set ALL_IMAGES=1 to fetch everything).')
             break
         start_key = last_key
 
@@ -230,7 +247,7 @@ async def scrape_class(
 
     existing = {d.name for d in child_dir.iterdir() if d.is_dir()}
 
-    print('      Fetching all feed items …')
+    print('      Fetching feed items …')
     raw_items = await get_all_feed_items(page, child_id, class_id)
     print(f'      {len(raw_items)} total posts.')
 

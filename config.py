@@ -3,9 +3,19 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-get_all_images = bool(getenv('ALL_IMAGES', 0))
 
-headless = getenv('HEADLESS', 'true').strip().lower() not in ('0', 'false', 'no', 'off')
+def env_bool(name: str, default: bool) -> bool:
+    value = getenv(name)
+    if value is None or not value.strip():
+        return default
+    return value.strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+# ALL_IMAGES on: page through each class feed to the very first post.
+# Off (default): only fetch the newest few batches, like a few scrolls in the app.
+get_all_images = env_bool('ALL_IMAGES', False)
+
+headless = env_bool('HEADLESS', True)
 
 page_timeout = int(getenv('PAGE_TIMEOUT', 60000))
 images_idle = int(getenv('IMAGE_IDLE', 200000))
