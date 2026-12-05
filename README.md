@@ -28,6 +28,7 @@ Then edit `.env` and set your Seesaw login:
 | `URL`          | `https://app.seesaw.me` | Seesaw base URL                                     |
 | `PAGE_TIMEOUT` | `60000`                 | Page and API timeout, in milliseconds               |
 | `IMAGE_IDLE`   | `200000`                | Timeout for each media download, in milliseconds    |
+| `HEADLESS`     | `true`                  | Set to `false` to show the browser window           |
 
 ## Usage
 
@@ -41,7 +42,7 @@ Runs are incremental: a post whose folder already exists is skipped, so you can 
 
 ### CAPTCHA
 
-Seesaw sometimes shows a reCAPTCHA at login. The script waits up to 5 minutes for the login to complete. The browser launches headless by default, so if you get stuck at login, set `headless=False` in `main.py` and solve the CAPTCHA in the browser window. The session is saved afterwards, so you should only need to do this once.
+Seesaw sometimes shows a reCAPTCHA at login. The script waits up to 5 minutes for the login to complete. The browser runs headless by default, so if the login hangs, set `HEADLESS=false` in `.env`, re-run, and solve the CAPTCHA in the browser window. The session is saved afterwards, so you should only need to do this once, and you can then set `HEADLESS=true` again.
 
 `diagnose_login.py` opens a visible browser, attempts the login, lists the page's interactive elements, and saves a screenshot to `landing_page.png`. Use it when Seesaw changes its login page and the selectors in `config.py` need updating.
 

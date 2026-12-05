@@ -5,6 +5,8 @@ load_dotenv()
 
 get_all_images = bool(getenv('ALL_IMAGES', 0))
 
+headless = getenv('HEADLESS', 'true').strip().lower() not in ('0', 'false', 'no', 'off')
+
 page_timeout = int(getenv('PAGE_TIMEOUT', 60000))
 images_idle = int(getenv('IMAGE_IDLE', 200000))
 

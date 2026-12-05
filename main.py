@@ -82,8 +82,12 @@ async def login(page: Page) -> None:
     await page.click(config.pageElement['login_submit'])
     await page.wait_for_timeout(3_000)  # pause so CAPTCHA is visible before continuing
 
-    # SeeSaw may present a reCAPTCHA challenge.  Browser is visible — ask user to solve it.
-    print('\n  *** If a CAPTCHA appears in the browser window, please solve it now. ***\n')
+    # SeeSaw may present a reCAPTCHA challenge. With HEADLESS=false the user can solve it.
+    if config.headless:
+        print('\n  *** Waiting for login. If it hangs, a CAPTCHA may be showing: '
+              'set HEADLESS=false in .env and re-run to solve it. ***\n')
+    else:
+        print('\n  *** If a CAPTCHA appears in the browser window, please solve it now. ***\n')
     await page.wait_for_url(
         config.pageElement['home_url_pattern'],
         timeout=300_000,  # 5 minutes for manual CAPTCHA solve
@@ -294,7 +298,7 @@ async def main() -> None:
     output_dir.mkdir(exist_ok=True)
 
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=True, slow_mo=50)
+        browser = await pw.chromium.launch(headless=config.headless, slow_mo=50)
 
         # Restore saved session if available
         ctx_kwargs: dict = {'viewport': {'width': 1280, 'height': 900}}
