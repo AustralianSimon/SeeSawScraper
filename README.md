@@ -83,6 +83,7 @@ output/
 - `story.json` holds the same information in a fixed structure for other tools, with each page's caption linked to its file:
   ```json
   {
+    "source": "seesaw",
     "id": "a1b2c3…",
     "child": "Child Name",
     "date": "2026-02-04T14:07:49+10:00",
@@ -91,12 +92,12 @@ output/
     "class": "Kindy B",
     "text": "Hello kindy",
     "pages": [
-      {"page": 1, "caption": "", "file": "media_001.jpg"},
-      {"page": 2, "caption": "We went to the garden", "file": "media_002.jpg"}
+      {"page": 1, "caption": "", "file": "media_001.jpg", "type": "image"},
+      {"page": 2, "caption": "We went to the garden", "file": "media_002.jpg", "type": "image"}
     ]
   }
   ```
-  `id` is Seesaw's post ID, `create_date` the post time as a Unix timestamp, and `file` is `null` if that page's media didn't download.
+  `id` is Seesaw's post ID, `create_date` the post time as a Unix timestamp, `file` is `null` if that page's media didn't download, and `type` is `image` or `video` (from the file's type; `null` with no file).
 - `post.json` holds the raw data Seesaw returned for the post. Its fields can change whenever Seesaw changes its API, so tools should read `story.json` instead.
 - Each page of a post is saved as `media_NNN`, with the extension (`.jpg`, `.png`, `.gif`, `.mp4`, `.mov`, `.webm`) taken from the file type.
 - `done.txt` marks a post as fully downloaded.
@@ -122,13 +123,25 @@ uv run python backfill_dates.py /path/to/photos  # or any other folder
 
 It looks in every subfolder of the folder you give it. For each folder that has media files, the date comes from its `story.json`, or failing that from the `yyyyMMdd_HHmmss` at the start of the folder name. That means it also works on post folders you've moved out of `output/`, as long as they keep their names. Folders with media but no date are listed and left alone. It's safe to run more than once.
 
+#### Adding new story.json fields to earlier downloads
+
+`story.json` files written before `source` and the pages' `type` were added don't have them, because finished posts aren't downloaded again. `backfill_story_fields.py` adds them in place:
+
+```bash
+uv run python backfill_story_fields.py --dry-run        # show what would change
+uv run python backfill_story_fields.py                  # update everything under OUTPUT_DIR
+uv run python backfill_story_fields.py /path/to/photos  # or any other folder
+```
+
+It finds every `story.json` under the folder, adds `"source": "seesaw"` and each page's `type` (from its file's extension, `null` with no file), and leaves fields that are already there alone. Media files aren't touched. It's safe to run more than once.
+
 ### Videos
 
 The script currently saves each page's `composite_image_url`. For a video page this is probably a still image rather than the video. Seesaw's video fields haven't been confirmed yet: the script logs any URL it finds under a field with "video" in its name (`NOTE possible video field …`), and `post.json` keeps the full data so video downloads can be added.
 
 ### For tools reading the output
 
-- Identify posts by `story.json`'s `id`, not the folder name. A class-wide post (e.g. tagged "Everyone") is saved under every child in the class, each copy with the same `id`.
+- Identify posts by `story.json`'s `source` + `id`, not the folder name. A class-wide post (e.g. tagged "Everyone") is saved under every child in the class, each copy with the same `id`.
 - Import the files `story.json` lists, not everything in the folder.
 - A folder without `done.txt` is unfinished: the download is in progress, or a page keeps failing.
 - Media files' modified times are set to the post date, so they don't show when a file was last downloaded. Use the change time (ctime) or size to detect changes instead.

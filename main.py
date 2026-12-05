@@ -46,6 +46,16 @@ def post_datetime(item: dict) -> datetime.datetime:
     return datetime.datetime.fromtimestamp(item.get('create_date', 0), tz=config.timezone)
 
 
+VIDEO_EXTENSIONS = {'.mp4', '.mov', '.webm'}
+
+
+def media_type(path: Path | None) -> str | None:
+    """'video' or 'image' for a downloaded file, from its extension; None if nothing downloaded."""
+    if path is None:
+        return None
+    return 'video' if path.suffix.lower() in VIDEO_EXTENSIONS else 'image'
+
+
 def find_video_urls(obj, key_path: str = '') -> list[tuple[str, str]]:
     """Find http URLs stored under any key mentioning 'video' in a post or page.
 
@@ -291,6 +301,7 @@ def write_story_files(
     (story_dir / 'story.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
     story = {
+        'source': 'seesaw',
         'id':    item_id,
         'child': child_name,
         'date':  when.isoformat(timespec='seconds'),
@@ -416,6 +427,7 @@ async def scrape_class(
                 'page':    j,
                 'caption': (pg.get('caption') or '').strip(),
                 'file':    out.name if out else None,
+                'type':    media_type(out),
             })
 
         summary = item.get('people_tags_summary', {}).get('objects', [])
