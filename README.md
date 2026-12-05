@@ -41,7 +41,7 @@ uv run python main.py
 
 The first run logs in and saves the browser session to `.session.json`. Later runs reuse it and skip the login (and any CAPTCHA). Delete that file to force a fresh login.
 
-Runs are incremental: a post whose folder already exists is skipped, so you can re-run the script to pick up new posts.
+Runs are incremental: when everything for a post has been saved, the script writes a `done.txt` marker into its folder, and posts with a marker are skipped next time. A post with a failed download has no marker, so it's retried on the next run.
 
 ### Recent posts vs. everything
 
@@ -69,14 +69,31 @@ output/
 └── <Child Name>/
     └── 20260204_140749 <caption or tagged name>/
         ├── story.txt
+        ├── post.json
+        ├── done.txt
         ├── media_001.jpg
-        ├── media_002.mp4
+        ├── media_002.jpg
         └── ...
 ```
 
 - Folder names start with the post date (`yyyyMMdd_HHmmss`, local time), followed by the first 60 characters of the caption.
-- `story.txt` holds the date, who the post is about, the class name, and the full caption.
-- Each page of a multi-page post is saved as `media_NNN`, with the extension (`.jpg`, `.png`, `.gif`, `.mp4`, `.mov`, `.webm`) taken from the file type.
+- `story.txt` holds the date, who the post is about, the class name, the caption, and any per-page captions.
+- `post.json` holds the raw data Seesaw returned for the post.
+- Each page of a post is saved as `media_NNN`, with the extension (`.jpg`, `.png`, `.gif`, `.mp4`, `.mov`, `.webm`) taken from the file type.
+- `done.txt` marks a post as fully downloaded.
+
+### Dates on photos
+
+Each downloaded file is stamped with the post's date and time, so photo apps sort it correctly:
+
+- JPEGs get `DateTimeOriginal`, `DateTimeDigitized`, and `DateTime` written into their EXIF data. This doesn't re-encode the image, so there's no quality loss.
+- Every file, including PNGs, GIFs, and videos (which have no EXIF), also gets its file modified time set to the post date.
+
+Times use the timezone of the computer running the script.
+
+### Videos
+
+The script currently saves each page's `composite_image_url`. For a video page this is probably a still image rather than the video. Seesaw's video fields haven't been confirmed yet: the script logs any URL it finds under a field with "video" in its name (`NOTE possible video field …`), and `post.json` keeps the full data so video downloads can be added.
 
 ## Privacy
 

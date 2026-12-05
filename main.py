@@ -5,6 +5,8 @@ Setup:  uv run playwright install chromium
 """
 import asyncio
 import datetime
+import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -13,11 +15,16 @@ from pathlib import Path
 if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
+import piexif
 from playwright.async_api import async_playwright, Page, BrowserContext
 
 import config
 
 _SESSION_FILE = Path('.session.json')
+
+# Written into a post's folder only once everything for that post has been saved.
+# Posts without it are (re)downloaded on the next run.
+DONE_MARKER = 'done.txt'
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -31,14 +38,69 @@ def sanitize(name: str) -> str:
     return name[:120]
 
 
-def ts_to_str(unix_ts: float) -> str:
-    """Unix timestamp → 'yyyyMMdd_HHmmss' in local time."""
-    return datetime.datetime.fromtimestamp(unix_ts).strftime('%Y%m%d_%H%M%S')
+def post_datetime(item: dict) -> datetime.datetime:
+    """The post's creation time in this machine's local timezone.
+
+    Used for the folder name, story.txt, EXIF dates and file modified times, so
+    they always agree.
+    """
+    return datetime.datetime.fromtimestamp(item.get('create_date', 0))
 
 
-def ts_to_readable(unix_ts: float) -> str:
-    """Unix timestamp → human-readable local date string for story.txt."""
-    return datetime.datetime.fromtimestamp(unix_ts).strftime('%d %B %Y %I:%M %p')
+def set_media_date(path: Path, when: datetime.datetime) -> None:
+    """Stamp the post date onto a downloaded media file.
+
+    JPEGs get DateTimeOriginal, DateTimeDigitized and DateTime written into their
+    EXIF without re-encoding the image. Every file (including PNG, GIF and video,
+    which have no EXIF) also gets its modified time set to the post date.
+    """
+    if path.suffix.lower() in ('.jpg', '.jpeg'):
+        stamp = when.strftime('%Y:%m:%d %H:%M:%S').encode()
+        try:
+            exif = piexif.load(str(path))
+        except Exception:
+            exif = {}
+        for ifd in ('0th', 'Exif', 'GPS', 'Interop', '1st'):
+            exif.setdefault(ifd, {})
+        exif.setdefault('thumbnail', None)
+        exif['0th'][piexif.ImageIFD.DateTime] = stamp
+        exif['Exif'][piexif.ExifIFD.DateTimeOriginal] = stamp
+        exif['Exif'][piexif.ExifIFD.DateTimeDigitized] = stamp
+        try:
+            exif_bytes = piexif.dump(exif)
+        except Exception:
+            # Existing EXIF that piexif can't re-encode: keep just the dates.
+            exif_bytes = piexif.dump({
+                '0th': {piexif.ImageIFD.DateTime: stamp},
+                'Exif': {piexif.ExifIFD.DateTimeOriginal: stamp,
+                         piexif.ExifIFD.DateTimeDigitized: stamp},
+            })
+        try:
+            piexif.insert(exif_bytes, str(path))
+        except Exception as exc:
+            print(f'        WARN could not write EXIF to {path.name}: {type(exc).__name__} {exc}')
+    ts = when.timestamp()
+    os.utime(path, (ts, ts))
+
+
+def find_video_urls(obj, key_path: str = '') -> list[tuple[str, str]]:
+    """Find http URLs stored under any key mentioning 'video' in a post or page.
+
+    Seesaw's video fields aren't confirmed yet, so these are only logged for now.
+    Returns (key path, URL) pairs.
+    """
+    found: list[tuple[str, str]] = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            child_path = f'{key_path}.{key}' if key_path else str(key)
+            if isinstance(value, str) and 'video' in str(key).lower() and value.startswith('http'):
+                found.append((child_path, value))
+            else:
+                found.extend(find_video_urls(value, child_path))
+    elif isinstance(obj, list):
+        for i, value in enumerate(obj):
+            found.extend(find_video_urls(value, f'{key_path}[{i}]'))
+    return found
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -210,7 +272,7 @@ async def download_media(page: Page, url: str, dest_stem: Path) -> Path | None:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def build_folder_name(item: dict) -> str:
-    date_str = ts_to_str(item.get('create_date', 0))
+    date_str = post_datetime(item).strftime('%Y%m%d_%H%M%S')
 
     # Caption text: prefer item.text, fall back to first page caption
     text = (item.get('text') or '').strip()
@@ -243,20 +305,27 @@ async def scrape_class(
     child_dir = output_dir / sanitize(child_name)
     child_dir.mkdir(parents=True, exist_ok=True)
 
-    existing = {d.name for d in child_dir.iterdir() if d.is_dir()}
-
     print('      Fetching feed items …')
     raw_items = await get_all_feed_items(page, child_id, class_id)
     print(f'      {len(raw_items)} total posts.')
+
+    # Folder names used in this run, so two posts with the same time and caption
+    # don't end up sharing a folder.
+    used_names: dict[str, str] = {}
 
     for idx, obj in enumerate(raw_items, 1):
         item = obj['item']
         item_id    = item['item_id']
         share_token = item.get('share_token', '')
         num_pages  = item.get('num_pages', 1)
+        when       = post_datetime(item)
         folder_name = build_folder_name(item)
+        if used_names.get(folder_name, item_id) != item_id:
+            folder_name = sanitize(f'{folder_name} {item_id[-8:]}')
+        used_names[folder_name] = item_id
 
-        if folder_name in existing:
+        story_dir = child_dir / folder_name
+        if (story_dir / DONE_MARKER).exists():
             print(f'      [{idx}/{len(raw_items)}] skip: {folder_name}')
             continue
 
@@ -272,32 +341,53 @@ async def scrape_class(
         else:
             pages = item.get('pages', {}).get('objects', [])
 
-        story_dir = child_dir / folder_name
         story_dir.mkdir(exist_ok=True)
 
-        # story.txt
+        # post.json: the raw API data, kept for reference and reprocessing
+        (story_dir / 'post.json').write_text(
+            json.dumps({'item': item, 'pages': pages}, indent=2, ensure_ascii=False),
+            encoding='utf-8',
+        )
+
+        # story.txt: date, who it's about, class, caption and any page captions
         summary = item.get('people_tags_summary', {}).get('objects', [])
         about    = ', '.join(s['name'] for s in summary if s.get('name'))
         text     = (item.get('text') or '').strip()
-        date_str = ts_to_readable(item.get('create_date', 0))
         lines    = [
-            f'Date:   {date_str}',
+            f'Date:   {when.strftime("%d %B %Y %I:%M %p")}',
             f'About:  {about}',
             f'Class:  {class_name}',
         ]
         if text:
             lines += ['', text]
+        for j, pg in enumerate(pages, 1):
+            caption = (pg.get('caption') or '').strip()
+            if caption and caption != text:
+                lines += ['', f'Page {j}: {caption}']
         (story_dir / 'story.txt').write_text('\n'.join(lines), encoding='utf-8')
 
-        # Download one media file per page
+        seen_urls: set[str] = set()
+        for key_path, url in find_video_urls({'item': item, 'pages': pages}):
+            if url not in seen_urls:
+                seen_urls.add(url)
+                print(f'        NOTE possible video field {key_path}: {url[:80]}')
+
+        # Download one media file per page and stamp it with the post date
+        all_ok = True
         for j, pg in enumerate(pages, 1):
             img_url = pg.get('composite_image_url', '')
             if img_url:
                 out = await download_media(page, img_url, story_dir / f'media_{j:03d}')
                 if out:
+                    set_media_date(out, when)
                     print(f'        [{j}/{len(pages)}] {out.name}')
+                else:
+                    all_ok = False
 
-        existing.add(folder_name)
+        if all_ok:
+            (story_dir / DONE_MARKER).write_text('d', encoding='utf-8')
+        else:
+            print('        Some media failed; this post will be retried next run.')
 
 
 # ─────────────────────────────────────────────────────────────────────────────
