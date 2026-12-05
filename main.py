@@ -17,7 +17,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
 from playwright.async_api import async_playwright, Page, BrowserContext
 
 import config
-from media_dates import set_media_date
+from media_dates import MEDIA_EXTENSIONS, set_media_date
 
 _SESSION_FILE = Path('.session.json')
 
@@ -38,12 +38,12 @@ def sanitize(name: str) -> str:
 
 
 def post_datetime(item: dict) -> datetime.datetime:
-    """The post's creation time in this machine's local timezone.
+    """The post's creation time in the TIMEZONE setting (default Australia/Brisbane).
 
     Used for the folder name, story.txt, EXIF dates and file modified times, so
     they always agree.
     """
-    return datetime.datetime.fromtimestamp(item.get('create_date', 0))
+    return datetime.datetime.fromtimestamp(item.get('create_date', 0), tz=config.timezone)
 
 
 def find_video_urls(obj, key_path: str = '') -> list[tuple[str, str]]:
@@ -70,7 +70,8 @@ def find_video_urls(obj, key_path: str = '') -> list[tuple[str, str]]:
 # Authenticated API helper
 # ─────────────────────────────────────────────────────────────────────────────
 
-_API_BASE = {'_bundle': 'me.see-saw.web_magiccam', '_tz_offset': '36000'}
+_TZ_SECONDS = int(datetime.datetime.now(config.timezone).utcoffset().total_seconds())
+_API_BASE = {'_bundle': 'me.see-saw.web_magiccam', '_tz_offset': str(_TZ_SECONDS)}
 
 
 async def api_get(page: Page, path: str, params: dict | None = None) -> dict:
@@ -223,6 +224,10 @@ async def download_media(page: Page, url: str, dest_stem: Path) -> Path | None:
         else:
             ext = '.jpg'
         out = dest_stem.with_suffix(ext)
+        # A retry can return a different file type; remove the old file for this page
+        for old in dest_stem.parent.glob(f'{dest_stem.name}.*'):
+            if old != out and old.suffix.lower() in MEDIA_EXTENSIONS:
+                old.unlink()
         out.write_bytes(body)
         return out
     except Exception as exc:
@@ -258,6 +263,8 @@ def build_folder_name(item: dict) -> str:
 
 def write_story_files(
     story_dir: Path,
+    item_id: str,
+    child_name: str,
     when: datetime.datetime,
     about: list[str],
     class_name: str,
@@ -284,7 +291,10 @@ def write_story_files(
     (story_dir / 'story.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
     story = {
+        'id':    item_id,
+        'child': child_name,
         'date':  when.isoformat(timespec='seconds'),
+        'create_date': int(when.timestamp()),
         'about': about,
         'class': class_name,
         'text':  text,
@@ -292,6 +302,30 @@ def write_story_files(
     }
     (story_dir / 'story.json').write_text(
         json.dumps(story, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+
+
+def folder_post_id(folder: Path) -> str | None:
+    """The Seesaw item_id of the post saved in a folder, if it can be read."""
+    for name, read_id in (('story.json', lambda d: d['id']),
+                          ('post.json',  lambda d: d['item']['item_id'])):
+        path = folder / name
+        if path.is_file():
+            try:
+                return read_id(json.loads(path.read_text(encoding='utf-8')))
+            except (ValueError, KeyError, TypeError):
+                pass
+    return None
+
+
+def index_post_folders(child_dir: Path) -> dict[str, str]:
+    """Map item_id -> folder name for posts already saved under child_dir."""
+    index: dict[str, str] = {}
+    for folder in sorted(child_dir.iterdir()):
+        if folder.is_dir():
+            post_id = folder_post_id(folder)
+            if post_id and post_id not in index:
+                index[post_id] = folder.name
+    return index
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -314,9 +348,11 @@ async def scrape_class(
     raw_items = await get_all_feed_items(page, child_id, class_id)
     print(f'      {len(raw_items)} total posts.')
 
-    # Folder names used in this run, so two posts with the same time and caption
-    # don't end up sharing a folder.
-    used_names: dict[str, str] = {}
+    # Which post owns which folder, from earlier runs and this one. A post keeps
+    # its folder even if its caption is edited later, and two posts with the same
+    # time and caption never share a folder.
+    folder_by_id = index_post_folders(child_dir)
+    id_by_folder = {name: pid for pid, name in folder_by_id.items()}
 
     for idx, obj in enumerate(raw_items, 1):
         item = obj['item']
@@ -324,10 +360,13 @@ async def scrape_class(
         share_token = item.get('share_token', '')
         num_pages  = item.get('num_pages', 1)
         when       = post_datetime(item)
-        folder_name = build_folder_name(item)
-        if used_names.get(folder_name, item_id) != item_id:
-            folder_name = sanitize(f'{folder_name} {item_id[-8:]}')
-        used_names[folder_name] = item_id
+        folder_name = folder_by_id.get(item_id)
+        if folder_name is None:
+            folder_name = build_folder_name(item)
+            if id_by_folder.get(folder_name, item_id) != item_id:
+                folder_name = sanitize(f'{folder_name} {item_id[-8:]}')
+            folder_by_id[item_id] = folder_name
+            id_by_folder[folder_name] = item_id
 
         story_dir = child_dir / folder_name
         if (story_dir / DONE_MARKER).exists():
@@ -382,6 +421,8 @@ async def scrape_class(
         summary = item.get('people_tags_summary', {}).get('objects', [])
         write_story_files(
             story_dir,
+            item_id=item_id,
+            child_name=child_name,
             when=when,
             about=[s['name'] for s in summary if s.get('name')],
             class_name=class_name,

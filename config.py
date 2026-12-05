@@ -1,4 +1,6 @@
 from os import getenv
+from zoneinfo import ZoneInfo
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -21,6 +23,10 @@ recent_batch_size = max(1, int(getenv('RECENT_BATCH_SIZE') or 20))
 recent_batches = max(1, int(getenv('RECENT_BATCHES') or 3))
 
 headless = env_bool('HEADLESS', True)
+
+# Timezone for post dates, folder names and EXIF. Pinned (rather than using the
+# machine's clock) so a run in a UTC container gives the same results.
+timezone = ZoneInfo(getenv('TIMEZONE') or 'Australia/Brisbane')
 
 page_timeout = int(getenv('PAGE_TIMEOUT', 60000))
 images_idle = int(getenv('IMAGE_IDLE', 200000))

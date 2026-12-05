@@ -32,6 +32,7 @@ Then edit `.env` and set your Seesaw login:
 | `ALL_IMAGES`   | `0`                     | Set to `1` to download every post, not just the newest |
 | `RECENT_BATCH_SIZE` | `20`               | Posts per batch when `ALL_IMAGES` is off            |
 | `RECENT_BATCHES` | `3`                   | Batches per class when `ALL_IMAGES` is off          |
+| `TIMEZONE`     | `Australia/Brisbane`    | Timezone for post dates, folder names, and EXIF     |
 
 ## Usage
 
@@ -77,12 +78,15 @@ output/
         └── ...
 ```
 
-- Folder names start with the post date (`yyyyMMdd_HHmmss`, local time), followed by the first 60 characters of the caption.
+- Folder names start with the post date (`yyyyMMdd_HHmmss`, in `TIMEZONE`), followed by the first 60 characters of the caption. A post keeps its folder even if its caption is edited later.
 - `story.txt` is the readable version: the date, who the post is about, the class name, the caption, and each page's caption labelled with its file (e.g. `media_002.jpg: We went to the garden`).
 - `story.json` holds the same information in a fixed structure for other tools, with each page's caption linked to its file:
   ```json
   {
-    "date": "2026-02-04T14:07:49",
+    "id": "a1b2c3…",
+    "child": "Child Name",
+    "date": "2026-02-04T14:07:49+10:00",
+    "create_date": 1770178069,
     "about": ["Everyone"],
     "class": "Kindy B",
     "text": "Hello kindy",
@@ -92,7 +96,7 @@ output/
     ]
   }
   ```
-  `file` is `null` if that page's media didn't download.
+  `id` is Seesaw's post ID, `create_date` the post time as a Unix timestamp, and `file` is `null` if that page's media didn't download.
 - `post.json` holds the raw data Seesaw returned for the post. Its fields can change whenever Seesaw changes its API, so tools should read `story.json` instead.
 - Each page of a post is saved as `media_NNN`, with the extension (`.jpg`, `.png`, `.gif`, `.mp4`, `.mov`, `.webm`) taken from the file type.
 - `done.txt` marks a post as fully downloaded.
@@ -101,10 +105,10 @@ output/
 
 Each downloaded file is stamped with the post's date and time, so photo apps sort it correctly:
 
-- JPEGs get `DateTimeOriginal`, `DateTimeDigitized`, and `DateTime` written into their EXIF data. This doesn't re-encode the image, so there's no quality loss.
+- JPEGs get `DateTimeOriginal`, `DateTimeDigitized`, and `DateTime` written into their EXIF data, plus the matching `OffsetTime` tags (e.g. `+10:00`). This doesn't re-encode the image, so there's no quality loss.
 - Every file, including PNGs, GIFs, and videos (which have no EXIF), also gets its file modified time set to the post date.
 
-Times use the timezone of the computer running the script.
+Times use the `TIMEZONE` setting (default `Australia/Brisbane`), not the computer's clock, so running the script in a UTC container or on a machine in another timezone gives the same dates and folder names.
 
 #### Dating photos downloaded earlier
 
@@ -122,6 +126,13 @@ It looks in every subfolder of the folder you give it. For each folder that has 
 
 The script currently saves each page's `composite_image_url`. For a video page this is probably a still image rather than the video. Seesaw's video fields haven't been confirmed yet: the script logs any URL it finds under a field with "video" in its name (`NOTE possible video field …`), and `post.json` keeps the full data so video downloads can be added.
 
+### For tools reading the output
+
+- Identify posts by `story.json`'s `id`, not the folder name. A class-wide post (e.g. tagged "Everyone") is saved under every child in the class, each copy with the same `id`.
+- Import the files `story.json` lists, not everything in the folder.
+- A folder without `done.txt` is unfinished: the download is in progress, or a page keeps failing.
+- Media files' modified times are set to the post date, so they don't show when a file was last downloaded. Use the change time (ctime) or size to detect changes instead.
+
 ## Privacy
 
 `.env` (credentials), `.session.json` (session cookies), and `output/` (your children's photos) are listed in `.gitignore`. Keep them out of version control.
@@ -129,5 +140,5 @@ The script currently saves each page's `composite_image_url`. For a video page t
 ## Notes
 
 - This uses Seesaw's undocumented internal API, so it may break if Seesaw changes it.
-- API requests send a fixed timezone offset of UTC+10 (`_tz_offset` in `main.py`).
+- API requests send the `TIMEZONE` setting's current UTC offset to Seesaw (`_tz_offset` in `main.py`).
 - Only use it on accounts you have access to.

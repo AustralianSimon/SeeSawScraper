@@ -17,6 +17,7 @@ import re
 import sys
 from pathlib import Path
 
+import config
 from media_dates import MEDIA_EXTENSIONS, set_media_date
 
 _FOLDER_DATE = re.compile(r'^(\d{8}_\d{6})(?:\s|$)')
@@ -28,13 +29,17 @@ def post_date(folder: Path) -> tuple[datetime.datetime, str] | None:
     if story.is_file():
         try:
             date = json.loads(story.read_text(encoding='utf-8'))['date']
-            return datetime.datetime.fromisoformat(date), 'story.json'
+            when = datetime.datetime.fromisoformat(date)
+            if when.tzinfo is None:  # story.json written before dates had a timezone
+                when = when.replace(tzinfo=config.timezone)
+            return when, 'story.json'
         except (ValueError, KeyError, TypeError) as exc:
             print(f'  WARN unreadable date in {story}: {exc}; trying folder name')
     match = _FOLDER_DATE.match(folder.name)
     if match:
         try:
-            return datetime.datetime.strptime(match.group(1), '%Y%m%d_%H%M%S'), 'folder name'
+            when = datetime.datetime.strptime(match.group(1), '%Y%m%d_%H%M%S')
+            return when.replace(tzinfo=config.timezone), 'folder name'
         except ValueError:
             pass
     return None
@@ -50,7 +55,6 @@ def main() -> int:
     if args.folder:
         root = Path(args.folder)
     else:
-        import config
         root = Path(config.output_dir)
     if not root.is_dir():
         print(f'ERROR: {root} is not a folder.')
@@ -70,7 +74,7 @@ def main() -> int:
         when, source = found
         folders += 1
         print(f'{folder.relative_to(root) if folder != root else folder}: '
-              f'{when:%Y-%m-%d %H:%M:%S} (from {source}), {len(media)} file(s)')
+              f'{when:%Y-%m-%d %H:%M:%S %z} (from {source}), {len(media)} file(s)')
         for f in media:
             if not args.dry_run:
                 set_media_date(f, when)

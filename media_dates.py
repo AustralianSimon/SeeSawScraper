@@ -18,6 +18,9 @@ def set_media_date(path: Path, when: datetime.datetime) -> None:
     """
     if path.suffix.lower() in ('.jpg', '.jpeg'):
         stamp = when.strftime('%Y:%m:%d %H:%M:%S').encode()
+        # EXIF offset tags, e.g. '+10:00', when the date carries a timezone
+        offset = when.strftime('%z')
+        offset = f'{offset[:3]}:{offset[3:]}'.encode() if offset else None
         try:
             exif = piexif.load(str(path))
         except Exception:
@@ -28,15 +31,19 @@ def set_media_date(path: Path, when: datetime.datetime) -> None:
         exif['0th'][piexif.ImageIFD.DateTime] = stamp
         exif['Exif'][piexif.ExifIFD.DateTimeOriginal] = stamp
         exif['Exif'][piexif.ExifIFD.DateTimeDigitized] = stamp
+        if offset:
+            for tag in (piexif.ExifIFD.OffsetTime, piexif.ExifIFD.OffsetTimeOriginal,
+                        piexif.ExifIFD.OffsetTimeDigitized):
+                exif['Exif'][tag] = offset
         try:
             exif_bytes = piexif.dump(exif)
         except Exception:
             # Existing EXIF that piexif can't re-encode: keep just the dates.
-            exif_bytes = piexif.dump({
-                '0th': {piexif.ImageIFD.DateTime: stamp},
-                'Exif': {piexif.ExifIFD.DateTimeOriginal: stamp,
-                         piexif.ExifIFD.DateTimeDigitized: stamp},
-            })
+            dates = {piexif.ExifIFD.DateTimeOriginal: stamp,
+                     piexif.ExifIFD.DateTimeDigitized: stamp}
+            if offset:
+                dates[piexif.ExifIFD.OffsetTimeOriginal] = offset
+            exif_bytes = piexif.dump({'0th': {piexif.ImageIFD.DateTime: stamp}, 'Exif': dates})
         try:
             piexif.insert(exif_bytes, str(path))
         except Exception as exc:
