@@ -106,6 +106,18 @@ Each downloaded file is stamped with the post's date and time, so photo apps sor
 
 Times use the timezone of the computer running the script.
 
+#### Dating photos downloaded earlier
+
+Photos downloaded before dating was added have no EXIF dates. `backfill_dates.py` stamps them in place:
+
+```bash
+uv run python backfill_dates.py --dry-run      # show what would change
+uv run python backfill_dates.py                # stamp everything under OUTPUT_DIR
+uv run python backfill_dates.py /path/to/photos  # or any other folder
+```
+
+It looks in every subfolder of the folder you give it. For each folder that has media files, the date comes from its `story.json`, or failing that from the `yyyyMMdd_HHmmss` at the start of the folder name. That means it also works on post folders you've moved out of `output/`, as long as they keep their names. Folders with media but no date are listed and left alone. It's safe to run more than once.
+
 ### Videos
 
 The script currently saves each page's `composite_image_url`. For a video page this is probably a still image rather than the video. Seesaw's video fields haven't been confirmed yet: the script logs any URL it finds under a field with "video" in its name (`NOTE possible video field …`), and `post.json` keeps the full data so video downloads can be added.
